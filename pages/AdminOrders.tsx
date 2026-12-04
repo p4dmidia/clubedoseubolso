@@ -22,7 +22,9 @@ import {
     QrCode,
     FileText,
     AlertTriangle,
-    RefreshCw
+    RefreshCw,
+    MessageCircle,
+    Phone
 } from 'lucide-react';
 import { ORGANIZATION_ID } from '../lib/config';
 import AdminLayout from '../components/AdminLayout';
@@ -108,13 +110,23 @@ const AdminOrders: React.FC = () => {
         }
     };
 
+    const getWhatsAppUrl = (phone?: string) => {
+        if (!phone) return null;
+        let clean = phone.replace(/\D/g, '');
+        if (!clean) return null;
+        if ((clean.length === 10 || clean.length === 11) && !clean.startsWith('55')) {
+            clean = `55${clean}`;
+        }
+        return `https://wa.me/${clean}`;
+    };
+
     const getCycleInfo = (createdAt: string, status: string, paymentDueDate?: string) => {
         const createdDate = new Date(createdAt);
         const now = new Date();
 
         if (status === 'Cancelado' || status === 'cancelled') {
             const dueDate = paymentDueDate ? new Date(paymentDueDate) : new Date(createdDate.getTime() + 30 * 24 * 60 * 60 * 1000);
-            return { isExpired: true, isSuspended: false, text: 'Cancelado', detail: 'Plano revogado', color: 'text-slate-400', bg: 'bg-slate-50', border: 'border-slate-200', dueDate };
+            return { isExpired: true, isSuspended: false, isExpiringSoon: false, text: 'Cancelado', detail: 'Plano revogado', color: 'text-slate-400', bg: 'bg-slate-50', border: 'border-slate-200', dueDate };
         }
 
         let dueDate: Date;
@@ -132,11 +144,12 @@ const AdminOrders: React.FC = () => {
             return {
                 isExpired: false,
                 isSuspended: false,
+                isExpiringSoon: diffDays <= 5,
                 text: diffDays === 0 ? 'Vence hoje' : `${diffDays}d restantes`,
                 detail: `Renovação em ${dueDate.toLocaleDateString('pt-BR')}`,
-                color: 'text-emerald-700',
-                bg: 'bg-emerald-50/80',
-                border: 'border-emerald-200',
+                color: diffDays <= 5 ? 'text-amber-700' : 'text-emerald-700',
+                bg: diffDays <= 5 ? 'bg-amber-50/80' : 'bg-emerald-50/80',
+                border: diffDays <= 5 ? 'border-amber-200' : 'border-emerald-200',
                 dueDate
             };
         } else {
@@ -145,6 +158,7 @@ const AdminOrders: React.FC = () => {
             return {
                 isExpired: true,
                 isSuspended,
+                isExpiringSoon: false,
                 text: `Vencido há ${overdueDays}d`,
                 detail: isSuspended ? `Suspenso por atraso (> 5 dias)` : `Venceu em ${dueDate.toLocaleDateString('pt-BR')}`,
                 color: isSuspended ? 'text-red-700' : 'text-amber-700',
@@ -382,6 +396,17 @@ const AdminOrders: React.FC = () => {
                                             <div>
                                                 <p className="font-black text-[#05080F] text-sm">{order.customer_name || 'Cliente'}</p>
                                                 <p className="text-[10px] font-bold text-slate-400 mt-1 uppercase tracking-tight">#{order.id.replace(/^#/, '').slice(0, 8)}</p>
+                                                {order.customer_phone && (
+                                                    <p className="text-[10px] font-bold text-slate-500 mt-1 flex items-center gap-1">
+                                                        <Phone className="w-3 h-3 text-emerald-600 shrink-0" />
+                                                        <span>{order.customer_phone}</span>
+                                                    </p>
+                                                )}
+                                                {order.customer_email && (
+                                                    <p className="text-[10px] font-medium text-slate-400 mt-0.5 truncate max-w-[220px]" title={order.customer_email}>
+                                                        {order.customer_email}
+                                                    </p>
+                                                )}
                                             </div>
                                         </td>
                                         <td className="py-6 px-4">
@@ -488,6 +513,28 @@ const AdminOrders: React.FC = () => {
                                                 ) : (
                                                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest text-center">Visualização</span>
                                                 )}
+                                                {(() => {
+                                                    const whatsappUrl = getWhatsAppUrl(order.customer_phone);
+                                                    const cycle = getCycleInfo(order.created_at, order.status, order.payment_due_date);
+                                                    const isCancelled = order.status === 'Cancelado' || order.status === 'cancelled';
+                                                    const isPendingOrder = order.status === 'Pendente' || order.status === 'pending' || order.payment_status === 'pending' || order.payment_status === 'overdue';
+                                                    const showWhatsApp = !isCancelled && Boolean(whatsappUrl) && (isPendingOrder || cycle.isExpiringSoon || cycle.isExpired || cycle.isSuspended);
+
+                                                    if (!showWhatsApp || !whatsappUrl) return null;
+
+                                                    return (
+                                                        <a
+                                                            href={whatsappUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="flex items-center justify-center gap-2 px-3 py-1.5 bg-[#25D366] text-white rounded-lg text-[9px] font-black uppercase hover:bg-[#1ebe5d] transition-all shadow-sm"
+                                                            title={`Abrir conversa no WhatsApp com ${order.customer_name || 'cliente'}`}
+                                                        >
+                                                            <MessageCircle className="w-3.5 h-3.5" />
+                                                            WHATSAPP
+                                                        </a>
+                                                    );
+                                                })()}
                                                 <button 
                                                     onClick={() => handleViewOrderDetails(order)}
                                                     className="flex items-center justify-center p-2 bg-slate-50 text-slate-400 rounded-lg hover:text-[#05080F] hover:bg-slate-200 transition-all"
@@ -595,7 +642,20 @@ const AdminOrders: React.FC = () => {
                                         </div>
                                         <div className="space-y-1 col-span-2">
                                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">WhatsApp</p>
-                                            <p className="text-[#05080F]">{viewingOrder.customer_phone || 'Não informado'}</p>
+                                            <div className="flex items-center justify-between gap-3">
+                                                <p className="text-[#05080F]">{viewingOrder.customer_phone || 'Não informado'}</p>
+                                                {getWhatsAppUrl(viewingOrder.customer_phone) && (
+                                                    <a
+                                                        href={getWhatsAppUrl(viewingOrder.customer_phone)!}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#25D366] text-white rounded-lg text-[10px] font-black uppercase hover:bg-[#1ebe5d] transition-all shadow-sm"
+                                                    >
+                                                        <MessageCircle className="w-3.5 h-3.5" />
+                                                        Abrir WhatsApp
+                                                    </a>
+                                                )}
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
