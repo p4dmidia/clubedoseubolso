@@ -640,7 +640,7 @@ serve(async (req) => {
                         updated_at: new Date().toISOString()
                     })
                     .or(`id.eq.${safeOrderId},id.eq.#${safeOrderId.replace(/^#/, '')},payment_id.eq.${paymentId}`)
-                    .select('id')
+                    .select('id, user_id, customer_cpf')
                     .maybeSingle();
 
                 if (updateError) {
@@ -649,14 +649,45 @@ serve(async (req) => {
 
                 if (updatedOrder) {
                     try {
-                        console.log(`[Asaas Webhook] Disparando desativação de telemedicina para pedido ${updatedOrder.id}...`);
-                        const { data: syncRes, error: syncErr } = await supabase.functions.invoke('telemedicine-sync', {
-                            body: { orderId: updatedOrder.id }
-                        });
-                        if (syncErr) {
-                            console.error(`[Asaas Webhook] Erro no invoke da telemedicina para cancelamento do pedido ${updatedOrder.id}:`, syncErr);
-                        } else {
-                            console.log(`[Asaas Webhook] Desativação concluída com sucesso para pedido ${updatedOrder.id}:`, syncRes);
+                        // Trava de segurança: não desativar telemedicina se o cliente tiver outro pedido Pago nos últimos 30 dias
+                        let hasOtherActivePaidOrder = false;
+                        const cleanCpf = updatedOrder.customer_cpf ? updatedOrder.customer_cpf.replace(/\D/g, "") : "";
+                        const thirtyDaysAgo = new Date();
+                        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+                        if (updatedOrder.user_id || cleanCpf) {
+                            let paidQuery = supabase
+                                .from("orders")
+                                .select("id")
+                                .in("status", ["Pago", "completed", "Entregue"])
+                                .gte("created_at", thirtyDaysAgo.toISOString())
+                                .neq("id", updatedOrder.id);
+
+                            if (updatedOrder.user_id && cleanCpf) {
+                                paidQuery = paidQuery.or(`user_id.eq.${updatedOrder.user_id},customer_cpf.eq.${cleanCpf},customer_cpf.eq.${updatedOrder.customer_cpf}`);
+                            } else if (updatedOrder.user_id) {
+                                paidQuery = paidQuery.eq("user_id", updatedOrder.user_id);
+                            } else {
+                                paidQuery = paidQuery.or(`customer_cpf.eq.${cleanCpf},customer_cpf.eq.${updatedOrder.customer_cpf}`);
+                            }
+
+                            const { data: activePaid } = await paidQuery.limit(1);
+                            if (activePaid && activePaid.length > 0) {
+                                hasOtherActivePaidOrder = true;
+                                console.log(`[Asaas Webhook] Cobrança ${updatedOrder.id} deletada, mas cliente possui pedido pago ativo (${activePaid[0].id}). Mantendo telemedicina ativa!`);
+                            }
+                        }
+
+                        if (!hasOtherActivePaidOrder) {
+                            console.log(`[Asaas Webhook] Disparando desativação de telemedicina para pedido ${updatedOrder.id}...`);
+                            const { data: syncRes, error: syncErr } = await supabase.functions.invoke('telemedicine-sync', {
+                                body: { orderId: updatedOrder.id }
+                            });
+                            if (syncErr) {
+                                console.error(`[Asaas Webhook] Erro no invoke da telemedicina para cancelamento do pedido ${updatedOrder.id}:`, syncErr);
+                            } else {
+                                console.log(`[Asaas Webhook] Desativação concluída com sucesso para pedido ${updatedOrder.id}:`, syncRes);
+                            }
                         }
                     } catch (err) {
                         console.error(`[Asaas Webhook] Erro ao disparar sincronização da telemedicina para cancelamento do pedido ${updatedOrder.id}:`, err.message);
