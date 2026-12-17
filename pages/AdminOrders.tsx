@@ -47,6 +47,8 @@ interface Order {
     payment_id?: string;
     payment_preference_id?: string;
     payment_due_date?: string;
+    user_id?: string | null;
+    shipping_address?: string;
 }
 
 const AdminOrders: React.FC = () => {
@@ -447,27 +449,44 @@ const AdminOrders: React.FC = () => {
                                                 const isPaid = order.status === 'completed' || order.status === 'Pago' || order.status === 'Entregue';
                                                 const isCancelled = order.status === 'Cancelado' || order.status === 'cancelled';
                                                 const isPending = order.status === 'pending' || order.status === 'Pendente';
+                                                const isRegistrationPending = isPaid && (!order.user_id || order.shipping_address === 'Assinatura Digital');
 
                                                 if (isPaid && cycle.isSuspended) {
                                                     return (
-                                                        <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs">
-                                                            <div className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse"></div>
-                                                            Suspensa
-                                                        </span>
+                                                        <div className="flex flex-col items-start gap-1.5">
+                                                            <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs">
+                                                                <div className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse"></div>
+                                                                Suspensa
+                                                            </span>
+                                                            {isRegistrationPending && (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-black uppercase bg-amber-50 text-amber-700 border border-amber-200" title="Cliente pagou mas não concluiu endereço/senha para subir na Mais Unidos">
+                                                                    <AlertTriangle className="w-2.5 h-2.5" />
+                                                                    Aguardando Cadastro
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     );
                                                 }
 
                                                 return (
-                                                    <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                                                        isPaid ? 'bg-emerald-50 text-emerald-600' :
-                                                        isCancelled ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-600'
-                                                    }`}>
-                                                        <div className={`w-1.5 h-1.5 rounded-full ${
-                                                            isPaid ? 'bg-emerald-500' :
-                                                            isCancelled ? 'bg-slate-400' : 'bg-amber-500'
-                                                        }`}></div>
-                                                        {isPending ? 'Pendente' : isPaid ? 'Ativa' : 'Cancelada'}
-                                                    </span>
+                                                    <div className="flex flex-col items-start gap-1.5">
+                                                        <span className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
+                                                            isPaid ? 'bg-emerald-50 text-emerald-600' :
+                                                            isCancelled ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-600'
+                                                        }`}>
+                                                            <div className={`w-1.5 h-1.5 rounded-full ${
+                                                                isPaid ? 'bg-emerald-500' :
+                                                                isCancelled ? 'bg-slate-400' : 'bg-amber-500'
+                                                            }`}></div>
+                                                            {isPending ? 'Pendente' : isPaid ? 'Ativa' : 'Cancelada'}
+                                                        </span>
+                                                        {isRegistrationPending && (
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-black uppercase bg-amber-50 text-amber-700 border border-amber-200" title="Cliente pagou mas não concluiu endereço/senha para subir na Mais Unidos">
+                                                                <AlertTriangle className="w-2.5 h-2.5" />
+                                                                Aguardando Cadastro
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 );
                                             })()}
                                         </td>
@@ -516,23 +535,41 @@ const AdminOrders: React.FC = () => {
                                                 {(() => {
                                                     const whatsappUrl = getWhatsAppUrl(order.customer_phone);
                                                     const cycle = getCycleInfo(order.created_at, order.status, order.payment_due_date);
+                                                    const isPaid = order.status === 'completed' || order.status === 'Pago' || order.status === 'Entregue';
                                                     const isCancelled = order.status === 'Cancelado' || order.status === 'cancelled';
                                                     const isPendingOrder = order.status === 'Pendente' || order.status === 'pending' || order.payment_status === 'pending' || order.payment_status === 'overdue';
-                                                    const showWhatsApp = !isCancelled && Boolean(whatsappUrl) && (isPendingOrder || cycle.isExpiringSoon || cycle.isExpired || cycle.isSuspended);
-
-                                                    if (!showWhatsApp || !whatsappUrl) return null;
+                                                    const isRegistrationPending = isPaid && (!order.user_id || order.shipping_address === 'Assinatura Digital');
+                                                    const showWhatsApp = !isCancelled && Boolean(whatsappUrl) && (isPendingOrder || isRegistrationPending || cycle.isExpiringSoon || cycle.isExpired || cycle.isSuspended);
+                                                    const finishUrl = `https://www.clubedoseubolso.com.br/checkout/success/${encodeURIComponent(order.id)}`;
 
                                                     return (
-                                                        <a
-                                                            href={whatsappUrl}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="flex items-center justify-center gap-2 px-3 py-1.5 bg-[#25D366] text-white rounded-lg text-[9px] font-black uppercase hover:bg-[#1ebe5d] transition-all shadow-sm"
-                                                            title={`Abrir conversa no WhatsApp com ${order.customer_name || 'cliente'}`}
-                                                        >
-                                                            <MessageCircle className="w-3.5 h-3.5" />
-                                                            WHATSAPP
-                                                        </a>
+                                                        <>
+                                                            {isRegistrationPending && (
+                                                                <button
+                                                                    onClick={() => {
+                                                                        navigator.clipboard.writeText(finishUrl);
+                                                                        toast.success('Link de conclusão de cadastro copiado!');
+                                                                    }}
+                                                                    className="flex items-center justify-center gap-2 px-3 py-1.5 bg-amber-500 text-white rounded-lg text-[9px] font-black uppercase hover:bg-amber-600 transition-all shadow-sm"
+                                                                    title="Copiar link para o cliente finalizar endereço e senha"
+                                                                >
+                                                                    <Copy className="w-3.5 h-3.5" />
+                                                                    LINK CADASTRO
+                                                                </button>
+                                                            )}
+                                                            {showWhatsApp && whatsappUrl && (
+                                                                <a
+                                                                    href={whatsappUrl}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="flex items-center justify-center gap-2 px-3 py-1.5 bg-[#25D366] text-white rounded-lg text-[9px] font-black uppercase hover:bg-[#1ebe5d] transition-all shadow-sm"
+                                                                    title={`Abrir conversa no WhatsApp com ${order.customer_name || 'cliente'}`}
+                                                                >
+                                                                    <MessageCircle className="w-3.5 h-3.5" />
+                                                                    WHATSAPP
+                                                                </a>
+                                                            )}
+                                                        </>
                                                     );
                                                 })()}
                                                 <button 

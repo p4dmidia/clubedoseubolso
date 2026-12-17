@@ -522,6 +522,25 @@ serve(async (req) => {
 
             if (order) {
                 console.log(`[Asaas Webhook] ✅ Pedido ${order.id} atualizado para 'Pago'. Processando comissões...`);
+
+                // Cancelar automaticamente tentativas anteriores pendentes do mesmo CPF para evitar bloqueio indevido por inadimplência
+                if (order.customer_cpf) {
+                    try {
+                        const cleanCpf = order.customer_cpf.replace(/\D/g, "");
+                        await supabase
+                            .from("orders")
+                            .update({
+                                status: "Cancelado",
+                                payment_status: "cancelled",
+                                updated_at: new Date().toISOString()
+                            })
+                            .or(`customer_cpf.eq.${cleanCpf},customer_cpf.eq.${order.customer_cpf}`)
+                            .in("status", ["Pendente", "pending"])
+                            .neq("id", order.id);
+                    } catch (cleanupErr: any) {
+                        console.warn("[Asaas Webhook] Falha não impeditiva ao cancelar tentativas anteriores:", cleanupErr.message);
+                    }
+                }
                 
                 try {
                     await supabase.from("debug_logs").insert({
